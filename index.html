@@ -25,9 +25,9 @@
   #settings label { display:flex; justify-content:space-between; font-weight:600; margin-bottom:8px; }
   #settings label span { color:var(--muted); font-weight:400; }
   #settings input { width:100%; accent-color:var(--accent); }
-  /* floating joystick: shown under the thumb while the left half of the screen is touched */
-  #stick { position:fixed; width:120px; height:120px; margin:-60px 0 0 -60px; border-radius:50%; background:rgba(255,255,255,.35); border:2px solid rgba(255,255,255,.8); box-shadow:0 0 0 1px rgba(0,0,0,.12); display:none; z-index:6; pointer-events:none; }
-  #stick.show { display:block; }
+  /* fixed joystick, bottom-left, shown in walk mode on touch devices (touches are handled on the canvas) */
+  #stick { position:fixed; left:24px; bottom:96px; width:120px; height:120px; border-radius:50%; background:rgba(255,255,255,.35); border:2px solid rgba(255,255,255,.8); box-shadow:0 0 0 1px rgba(0,0,0,.12); display:none; z-index:6; pointer-events:none; }
+  body.walk.touch #stick { display:block; }
   #knob { position:absolute; left:38px; top:38px; width:44px; height:44px; border-radius:50%; background:rgba(255,255,255,.95); box-shadow:0 1px 4px rgba(0,0,0,.25); }
   #cross { position:fixed; left:50%; top:50%; width:6px; height:6px; margin:-3px 0 0 -3px; border-radius:50%; background:rgba(255,255,255,.8); box-shadow:0 0 0 1px rgba(0,0,0,.3); display:none; z-index:4; pointer-events:none; }
   body.walk #cross { display:block; }
@@ -86,7 +86,7 @@ scene.add(new THREE.HemisphereLight(0xffffff, 0xb8a990, 0.6));
 const sun = new THREE.DirectionalLight(0xfff3e0, 1.2); sun.position.set(6, 12, 4); scene.add(sun);
 
 // ---------- field of view: fixed in dollhouse, user setting in walk mode ----------
-const DOLL_FOV = 55, WALK_FOV_DEFAULT = 75;
+const DOLL_FOV = 55, WALK_FOV_DEFAULT = 85;
 const store = {   // localStorage can be unavailable (private mode, some embeds)
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
@@ -238,7 +238,7 @@ function setWalk(at) {
     const c = bounds.getCenter(new THREE.Vector3()); yaw = Math.atan2(-(c.x - pos.x), -(c.z - pos.z));
   }
   pitch = 0;
-  hint.textContent = isTouch ? 'Touch the left side to walk, drag the right side to look. Tap the floor to go there.'
+  hint.textContent = isTouch ? 'Use the stick to walk, drag anywhere else to look. Tap the floor to go there.'
                              : 'W A S D or arrow keys to walk, drag to look around, click the floor to go there. Shift to walk faster.';
 }
 bDoll.onclick = () => setDoll(false);
@@ -291,40 +291,45 @@ let look = null;
 const stickEl = document.getElementById('stick'), knob = document.getElementById('knob');
 const stick = { x: 0, y: 0, id: null, cx: 0, cy: 0 };
 const STICK_R = 42;                      // px of thumb travel for full speed
+const STICK_GRAB = 24;                   // px around the stick that still count as grabbing it
+
+function onStick(e) {
+  if (e.pointerType !== 'touch' || getComputedStyle(stickEl).display === 'none') return false;   // stick not shown
+  const r = stickEl.getBoundingClientRect();
+  stick.cx = r.left + r.width / 2; stick.cy = r.top + r.height / 2;
+  return Math.hypot(e.clientX - stick.cx, e.clientY - stick.cy) <= r.width / 2 + STICK_GRAB;
+}
+function moveStick(e) {
+  let dx = (e.clientX - stick.cx) / STICK_R, dy = (e.clientY - stick.cy) / STICK_R;
+  const l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; }
+  stick.x = dx; stick.y = dy; knob.style.transform = `translate(${dx * 38}px, ${dy * 38}px)`;
+}
 
 canvas.addEventListener('pointerdown', e => {
   toggleSettings(false);
   downs.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now() });
   if (mode !== 'walk') return;
   try { canvas.setPointerCapture(e.pointerId); } catch {}   // capture is a nicety; never let it block the controls
-  if (e.pointerType === 'touch' && e.clientX < innerWidth / 2) {
-    if (stick.id === null) {             // floating stick appears under the thumb
-      stick.id = e.pointerId; stick.cx = e.clientX; stick.cy = e.clientY;
-      stickEl.style.left = `${e.clientX}px`; stickEl.style.top = `${e.clientY}px`;
-      stickEl.classList.add('show'); knob.style.transform = '';
-    }
+  if (stick.id === null && onStick(e)) {
+    stick.id = e.pointerId; moveStick(e);
   } else if (!look && (e.pointerType !== 'mouse' || e.button === 0)) {
     look = { id: e.pointerId, x: e.clientX, y: e.clientY };
   }
 });
 canvas.addEventListener('pointermove', e => {
-  if (e.pointerId === stick.id) {
-    let dx = (e.clientX - stick.cx) / STICK_R, dy = (e.clientY - stick.cy) / STICK_R;
-    const l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; }
-    stick.x = dx; stick.y = dy; knob.style.transform = `translate(${dx * 38}px, ${dy * 38}px)`;
-    return;
-  }
+  if (e.pointerId === stick.id) { moveStick(e); return; }
   if (!look || e.pointerId !== look.id) return;
   const k = e.pointerType === 'touch' ? 0.005 : 0.0035;
   yaw -= (e.clientX - look.x) * k; pitch -= (e.clientY - look.y) * k;
   pitch = Math.max(-1.2, Math.min(1.2, pitch)); look.x = e.clientX; look.y = e.clientY;
 });
-function endStick() { stick.id = null; stick.x = stick.y = 0; knob.style.transform = ''; stickEl.classList.remove('show'); }
+function endStick() { stick.id = null; stick.x = stick.y = 0; knob.style.transform = ''; }
 function endPointer(e, cancelled) {
-  if (e.pointerId === stick.id) endStick();
+  const wasStick = e.pointerId === stick.id;   // a tap on the stick is not a tap on the floor behind it
+  if (wasStick) endStick();
   if (look && e.pointerId === look.id) look = null;
   const d = downs.get(e.pointerId); downs.delete(e.pointerId);
-  if (!cancelled && d && performance.now() - d.t < 350 && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8 &&
+  if (!cancelled && !wasStick && d &&performance.now() - d.t < 350 && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8 &&
       (e.pointerType !== 'mouse' || e.button === 0)) onTap(e.clientX, e.clientY, e.pointerType !== 'mouse');
 }
 canvas.addEventListener('pointerup', e => endPointer(e, false));

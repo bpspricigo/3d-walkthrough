@@ -14,11 +14,10 @@ A single-page viewer for `.glb` building models: look at the model from above
 3. **Walk**: W A S D or arrow keys to move, drag to look around, Shift to walk
    faster, Esc to go back to the dollhouse. Click a spot on the floor to walk
    there (a ring marks the target; any key stops it).
-4. **On a phone**: in Walk mode, touch anywhere on the left half of the screen
-   and a joystick appears under your thumb; drag the right half to look around.
-   Tap the floor to walk there.
+4. **On a phone**: in Walk mode, drag the joystick at the bottom-left to walk;
+   drag anywhere else to look around. Tap the floor to walk there.
 5. **Field of view**: the gear button next to Dollhouse / Walk opens a slider
-   (40-100 degrees, default 75) for Walk mode. Your browser remembers it.
+   (40-100 degrees, default 85) for Walk mode. Your browser remembers it.
 
 Works in any current desktop or mobile browser with WebGL.
 
